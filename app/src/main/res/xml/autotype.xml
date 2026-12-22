@@ -1,0 +1,1 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android" android:description="@string/autotype_desc" android:accessibilityEventTypes="typeViewFocused|typeWindowStateChanged" android:accessibilityFeedbackType="feedbackGeneric" android:canRetrieveWindowContent="true" android:packageNames="com.facebook.pages.app,com.facebook.katana,com.facebook.orca"/>
