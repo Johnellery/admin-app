@@ -27,15 +27,19 @@ class AutoType : AccessibilityService() {
     }
     /** Types into the text box under the finger at (x, y), e.g. where the name box was dropped. */
     fun typeAt(x: Int, y: Int, text: String): Boolean {
-        val box = at(rootInActiveWindow, x, y) ?: return false
+        val box = at(rootInActiveWindow, x, y) ?: return type(text)      // nothing under the finger: use the box with the cursor, or the first one
+        return fill(box, text)
+    }
+    private fun fill(box: AccessibilityNodeInfo, text: String): Boolean {
         box.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        box.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         val b = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-        return box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
+        if (box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return true
+        return box.performAction(AccessibilityNodeInfo.ACTION_PASTE)    // the name is already on the clipboard
     }
     fun type(text: String): Boolean {
         val box = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: editable(rootInActiveWindow) ?: return false
-        val b = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-        return box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
+        return fill(box, text)
     }
     companion object { var me: AutoType? = null }
 }

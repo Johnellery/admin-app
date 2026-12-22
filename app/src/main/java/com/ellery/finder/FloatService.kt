@@ -53,7 +53,7 @@ class FloatService : Service() {
     }
 
     private fun buildPanel() {
-        panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = round(Ui.pal(this@FloatService).panel, 56); setPadding(dp(10), dp(8), dp(10), dp(8)); visibility = View.GONE; elevation = 12f }
+        panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = round(Ui.pal(this@FloatService).panel, 26); setPadding(dp(16), dp(12), dp(16), dp(12)); visibility = View.GONE; elevation = 12f }
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         title = TextView(this).apply { text = "Pick an admin"; textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(Ui.pal(this@FloatService).text) }
         fun small(t: String, f: () -> Unit) = TextView(this).apply { text = t; textSize = 13f; setPadding(dp(10), dp(6), dp(10), dp(6)); setTextColor(Ui.accent(this@FloatService)); setOnClickListener { f() } }
@@ -64,8 +64,8 @@ class FloatService : Service() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         panel.addView(top); panel.addView(HorizontalScrollView(this).apply { addView(adminRow) })
         panel.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        val h = (resources.displayMetrics.heightPixels * 0.42).toInt()
-        wm.addView(panel, WindowManager.LayoutParams(-1, h, type, flags, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM; x = 0 ; horizontalMargin = 0.02f })
+        val h = (resources.displayMetrics.heightPixels * 0.46).toInt()
+        wm.addView(panel, WindowManager.LayoutParams(resources.displayMetrics.widthPixels - dp(24), h, type, flags, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(12) })
     }
 
     private var chip: View? = null
@@ -87,10 +87,13 @@ class FloatService : Service() {
                     lp.x = ox + (e.rawX - sx).toInt(); lp.y = oy + (e.rawY - sy).toInt(); wm.updateViewLayout(v, lp) }
                 MotionEvent.ACTION_UP -> {
                     val t = AutoType.me
-                    val ok = if (moved) t?.typeAt(e.rawX.toInt(), e.rawY.toInt(), name) == true else t?.type(name) == true
                     if (Ui.vibrate(this)) (getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator).vibrate(30)
-                    if (ok) { Toast.makeText(this, "Typed", Toast.LENGTH_SHORT).show(); hideChip() }
-                    else Toast.makeText(this, "Tap the search bar first, then drop it there (or paste: the name is copied)", Toast.LENGTH_LONG).show()
+                    if (t == null) Toast.makeText(this, "Auto-type is OFF. Open the Ellery app > Open accessibility settings > turn on Ellery Finder auto-type. The name is copied, so you can paste it now.", Toast.LENGTH_LONG).show()
+                    else {
+                        val ok = if (moved) t.typeAt(e.rawX.toInt(), e.rawY.toInt(), name) else t.type(name)
+                        if (ok) { Toast.makeText(this, "Typed", Toast.LENGTH_SHORT).show(); hideChip() }
+                        else Toast.makeText(this, "Could not find a text box. Tap the search bar so the cursor shows, then drop it again (the name is copied).", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
             true
@@ -120,21 +123,30 @@ class FloatService : Service() {
     private fun done() = prefs.getStringSet(admin, emptySet()) ?: emptySet()
 
     private fun render() {
-        list.removeAllViews(); val d = done()
-        title.text = "$admin – ${d.size}/${customers.size} done"
-        customers.forEachIndexed { i, c ->
-            val key = "${c.no}|${c.search}"
-            list.addView(TextView(this).apply {
-                text = (if (key in d) "✓  " else "") + c.search + (if (c.name.isNotBlank() && c.name != c.search) "  · ${c.name}" else "")
-                textSize = if (Ui.big(this@FloatService)) 19f else 16f; setPadding(dp(8), dp(11), dp(8), dp(11)); setTextColor(if (key in d) Ui.pal(this@FloatService).sub else Ui.pal(this@FloatService).text)
-                if (key in d) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
-                setOnClickListener {
-                    (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("name", c.search))
-                    if (Ui.vibrate(this@FloatService)) (getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator).vibrate(30)
-                    showChip(c.search); panel.visibility = View.GONE
-                    prefs.edit().putStringSet(admin, HashSet(done()).apply { add(key) }).apply(); render()
-                }
-            })
+        list.removeAllViews(); val d = done(); val pal = Ui.pal(this); val acc = Ui.accent(this)
+        title.text = "$admin  ·  ${d.size} of ${customers.size} done"
+        val big = Ui.big(this)
+        // names still to do first, finished ones at the bottom
+        customers.sortedBy { "${it.no}|${it.search}" in d }.forEach { c ->
+            val key = "${c.no}|${c.search}"; val isDone = key in d
+            val tile = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(11), dp(14), dp(11))
+                background = round(if (isDone) 0x00000000 else pal.pill, 16)
+            }
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(TextView(this).apply { text = c.search; textSize = if (big) 19f else 16f; setTypeface(null, Typeface.BOLD)
+                setTextColor(if (isDone) pal.sub else pal.text); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            val sub = listOf(if (c.no.isNotBlank()) "No. ${c.no}" else "", if (c.name.isNotBlank() && c.name != c.search) c.name else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+            if (sub.isNotEmpty()) col.addView(TextView(this).apply { text = sub; textSize = if (big) 14f else 12f; setTextColor(pal.sub); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            tile.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+            tile.addView(TextView(this).apply { text = if (isDone) "✓" else "›"; textSize = 20f; setTextColor(if (isDone) acc else pal.sub); setPadding(dp(10), 0, 0, 0) })
+            tile.setOnClickListener {
+                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("name", c.search))
+                if (Ui.vibrate(this@FloatService)) (getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator).vibrate(30)
+                showChip(c.search); panel.visibility = View.GONE
+                prefs.edit().putStringSet(admin, HashSet(done()).apply { add(key) }).apply(); render()
+            }
+            list.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
     }
 
