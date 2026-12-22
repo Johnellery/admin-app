@@ -25,6 +25,11 @@ object Api {
         if (code !in 200..299) throw Exception(j.optString("error", "Error $code"))
         return j
     }
+    /** A waybill QR (the code or the link in it) -> that customer, with the item total. */
+    fun scan(c: Context, raw: String): Customer {
+        val j = get(c, "action=scan&code=" + java.net.URLEncoder.encode(raw, "UTF-8"))
+        return Customer(j.optString("no"), j.optString("name"), j.optString("profile"), j.optDouble("total", 0.0))
+    }
     fun customers(c: Context, admin: String): List<Customer> {
         val a = get(c, "action=list&admin=" + java.net.URLEncoder.encode(admin, "UTF-8")).getJSONArray("customers")
         return (0 until a.length()).map { a.getJSONObject(it).let { o -> Customer(o.optString("no"), o.optString("name"), o.optString("profile"), o.optDouble("total", 0.0)) } }

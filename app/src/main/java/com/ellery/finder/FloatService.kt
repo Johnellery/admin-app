@@ -15,7 +15,7 @@ class FloatService : Service() {
     private lateinit var list: LinearLayout
     private lateinit var title: TextView
     private lateinit var adminRow: LinearLayout
-    private val ui = Handler(Looper.getMainLooper())
+    val ui = Handler(Looper.getMainLooper())
     private var admin = ""
     private var customers: List<Customer> = emptyList()
     private val prefs by lazy { getSharedPreferences("done", MODE_PRIVATE) }
@@ -25,12 +25,19 @@ class FloatService : Service() {
 
     override fun onBind(i: Intent?): IBinder? = null
 
+    companion object {
+        var me: FloatService? = null
+        fun deliver(c: Customer) { me?.let { s -> s.ui.post { s.use(c, null) } } }
+        fun say(t: String) { me?.let { s -> s.ui.post { Toast.makeText(s, t, Toast.LENGTH_LONG).show() } } }
+    }
+
     override fun onCreate() {
         super.onCreate()
         val ch = "finder"
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(NotificationChannel(ch, "Finder bubble", NotificationManager.IMPORTANCE_LOW))
         startForeground(1, Notification.Builder(this, ch).setContentTitle("Ellery Finder is running").setSmallIcon(android.R.drawable.ic_menu_search).build())
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        me = this
         buildBubble(); buildPanel(); loadAdmins()
     }
 
@@ -58,6 +65,7 @@ class FloatService : Service() {
         title = TextView(this).apply { text = "Pick an admin"; textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(Ui.pal(this@FloatService).text) }
         fun small(t: String, f: () -> Unit) = TextView(this).apply { text = t; textSize = 13f; setPadding(dp(10), dp(6), dp(10), dp(6)); setTextColor(Ui.accent(this@FloatService)); setOnClickListener { f() } }
         top.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(small("Scan QR") { startActivity(Intent(this, ScanActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
         top.addView(small("Reset ✓") { if (admin.isNotEmpty()) { prefs.edit().remove(admin).apply(); render() } })
         top.addView(small("Hide") { panel.visibility = View.GONE })
         adminRow = LinearLayout(this)
@@ -124,6 +132,24 @@ class FloatService : Service() {
 
     private fun done() = prefs.getStringSet(admin, emptySet()) ?: emptySet()
 
+    /** Type the name into the search box and copy the order message. Used by a tap on a name and by a scanned waybill QR. */
+    private fun use(c: Customer, key: String?) {
+                val term = Ui.term(this@FloatService, c.search)
+                val t = AutoType.me
+                val msg = Ui.flag(this@FloatService, "msg", true)
+                if (Ui.vibrate(this@FloatService)) (getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator).vibrate(30)
+                // the order message goes on the clipboard; the name is typed straight into the search box (no dragging)
+                if (t != null && Ui.flag(this@FloatService, "auto", true)) {
+                    if (msg) clip(Ui.message(this@FloatService, c.total))
+                    if (t.type(term)) Toast.makeText(this@FloatService, if (msg) "Typed. Order message copied." else "Typed", Toast.LENGTH_SHORT).show()
+                    else { showChip(term); panel.visibility = View.GONE; Toast.makeText(this@FloatService, "Tap the search bar first, or drop the blue box on it.", Toast.LENGTH_LONG).show() }
+                } else {
+                    clip(term)
+                    Toast.makeText(this@FloatService, if (t == null) "Auto-type is off: name copied. Paste it in the search box." else "Name copied. Paste it in the search box.", Toast.LENGTH_LONG).show()
+                }
+                if (key != null) { prefs.edit().putStringSet(admin, HashSet(done()).apply { add(key) }).apply(); render() }
+                }
+
     private fun render() {
         list.removeAllViews(); val d = done(); val pal = Ui.pal(this); val acc = Ui.accent(this)
         title.text = "$admin  ·  ${d.size} of ${customers.size} done"
@@ -144,25 +170,10 @@ class FloatService : Service() {
             tile.addView(TextView(this).apply { text = "✉"; textSize = 20f; setTextColor(acc); setPadding(dp(12), dp(4), dp(12), dp(4))
                 setOnClickListener { clip(Ui.message(this@FloatService, c.total)); Toast.makeText(this@FloatService, "Message copied (total ${Ui.message(this@FloatService, c.total).substringAfter("₱").substringBefore("\n")})", Toast.LENGTH_SHORT).show() } })
             tile.addView(TextView(this).apply { text = if (isDone) "✓" else "›"; textSize = 20f; setTextColor(if (isDone) acc else pal.sub); setPadding(dp(6), 0, 0, 0) })
-            tile.setOnClickListener {
-                val term = Ui.term(this@FloatService, c.search)
-                val t = AutoType.me
-                val msg = Ui.flag(this@FloatService, "msg", true)
-                if (Ui.vibrate(this@FloatService)) (getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator).vibrate(30)
-                // the order message goes on the clipboard; the name is typed straight into the search box (no dragging)
-                if (t != null && Ui.flag(this@FloatService, "auto", true)) {
-                    if (msg) clip(Ui.message(this@FloatService, c.total))
-                    if (t.type(term)) Toast.makeText(this@FloatService, if (msg) "Typed. Order message copied." else "Typed", Toast.LENGTH_SHORT).show()
-                    else { showChip(term); panel.visibility = View.GONE; Toast.makeText(this@FloatService, "Tap the search bar first, or drop the blue box on it.", Toast.LENGTH_LONG).show() }
-                } else {
-                    clip(term)
-                    Toast.makeText(this@FloatService, if (t == null) "Auto-type is off: name copied. Paste it in the search box." else "Name copied. Paste it in the search box.", Toast.LENGTH_LONG).show()
-                }
-                prefs.edit().putStringSet(admin, HashSet(done()).apply { add(key) }).apply(); render()
-            }
+            tile.setOnClickListener { use(c, key) }
             list.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
     }
 
-    override fun onDestroy() { hideChip(); runCatching { wm.removeView(bubble); wm.removeView(panel) }; super.onDestroy() }
+    override fun onDestroy() { me = null; hideChip(); runCatching { wm.removeView(bubble); wm.removeView(panel) }; super.onDestroy() }
 }
