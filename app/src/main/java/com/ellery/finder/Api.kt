@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-class Customer(val no: String, val name: String, val profile: String) { val search get() = profile.ifBlank { name } }
+class Customer(val no: String, val name: String, val profile: String, val total: Double = 0.0) { val search get() = profile.ifBlank { name } }
 
 object Api {
     private fun prefs(c: Context) = c.getSharedPreferences("finder", Context.MODE_PRIVATE)
@@ -27,6 +27,6 @@ object Api {
     }
     fun customers(c: Context, admin: String): List<Customer> {
         val a = get(c, "action=list&admin=" + java.net.URLEncoder.encode(admin, "UTF-8")).getJSONArray("customers")
-        return (0 until a.length()).map { a.getJSONObject(it).let { o -> Customer(o.optString("no"), o.optString("name"), o.optString("profile")) } }
+        return (0 until a.length()).map { a.getJSONObject(it).let { o -> Customer(o.optString("no"), o.optString("name"), o.optString("profile"), o.optDouble("total", 0.0)) } }
     }
 }

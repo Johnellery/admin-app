@@ -34,8 +34,7 @@ class AutoType : AccessibilityService() {
         box.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         box.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         val b = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-        if (box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return true
-        return box.performAction(AccessibilityNodeInfo.ACTION_PASTE)    // the name is already on the clipboard
+        return box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
     }
     fun type(text: String): Boolean {
         val box = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: editable(rootInActiveWindow) ?: return false

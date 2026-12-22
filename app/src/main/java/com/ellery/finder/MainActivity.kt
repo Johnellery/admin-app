@@ -90,6 +90,21 @@ class MainActivity : Activity() {
             })
             addView(toggle("Bigger text", Ui.big(this@MainActivity)) { Ui.setBig(this@MainActivity, it); build() })
             addView(toggle("Vibrate on tap", Ui.vibrate(this@MainActivity)) { Ui.setVibrate(this@MainActivity, it) })
+            addView(toggle("Search by first and last name only", Ui.flag(this@MainActivity, "short", true)) { Ui.setFlag(this@MainActivity, "short", it) })
+            addView(toggle("Type the name when I tap it", Ui.flag(this@MainActivity, "auto", true)) { Ui.setFlag(this@MainActivity, "auto", it) })
+            addView(toggle("Copy the order message when I tap a name", Ui.flag(this@MainActivity, "msg", true)) { Ui.setFlag(this@MainActivity, "msg", it) })
+        })
+
+        root.addView(section("Order message"))
+        val tpl = EditText(this).apply { setText(Ui.template(this@MainActivity)); setTextColor(pal.text); minLines = 8; gravity = Gravity.TOP
+            setPadding(dp(14), dp(12), dp(14), dp(12)); background = Ui.round(pal.pill, dp(18).toFloat()); textSize = 13f * sz }
+        root.addView(card().apply {
+            addView(label("Copied when you tap a name. {total} becomes the customer's item total.", 13f, pal.sub).apply { setPadding(0, 0, 0, dp(10)) })
+            addView(tpl)
+            addView(row(
+                pill("Save message", true) { Ui.setTemplate(this@MainActivity, tpl.text.toString()); status = "Message saved."; build() },
+                pill("Original", false) { Ui.setTemplate(this@MainActivity, Ui.DEFAULT_TPL); status = "Original message restored."; build() }),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         })
         setContentView(ScrollView(this).apply { setBackgroundColor(pal.bg); addView(root) })
     }

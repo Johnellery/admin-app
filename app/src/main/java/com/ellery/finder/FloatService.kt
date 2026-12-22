@@ -68,6 +68,8 @@ class FloatService : Service() {
         wm.addView(panel, WindowManager.LayoutParams(resources.displayMetrics.widthPixels - dp(24), h, type, flags, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(12) })
     }
 
+    private fun clip(t: String) = (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("text", t))
+
     private var chip: View? = null
     private fun hideChip() { chip?.let { runCatching { wm.removeView(it) } }; chip = null }
 
@@ -136,14 +138,26 @@ class FloatService : Service() {
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             col.addView(TextView(this).apply { text = c.search; textSize = if (big) 19f else 16f; setTypeface(null, Typeface.BOLD)
                 setTextColor(if (isDone) pal.sub else pal.text); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-            val sub = listOf(if (c.no.isNotBlank()) "No. ${c.no}" else "", if (c.name.isNotBlank() && c.name != c.search) c.name else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
+            val sub = listOf(if (c.no.isNotBlank()) "No. ${c.no}" else "", "Search: " + Ui.term(this, c.search), if (c.total > 0) "₱" + Ui.message(this, c.total).substringAfter("₱").substringBefore("\n") else "").filter { it.isNotEmpty() }.joinToString("  ·  ")
             if (sub.isNotEmpty()) col.addView(TextView(this).apply { text = sub; textSize = if (big) 14f else 12f; setTextColor(pal.sub); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             tile.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-            tile.addView(TextView(this).apply { text = if (isDone) "✓" else "›"; textSize = 20f; setTextColor(if (isDone) acc else pal.sub); setPadding(dp(10), 0, 0, 0) })
+            tile.addView(TextView(this).apply { text = "✉"; textSize = 20f; setTextColor(acc); setPadding(dp(12), dp(4), dp(12), dp(4))
+                setOnClickListener { clip(Ui.message(this@FloatService, c.total)); Toast.makeText(this@FloatService, "Message copied (total ${Ui.message(this@FloatService, c.total).substringAfter("₱").substringBefore("\n")})", Toast.LENGTH_SHORT).show() } })
+            tile.addView(TextView(this).apply { text = if (isDone) "✓" else "›"; textSize = 20f; setTextColor(if (isDone) acc else pal.sub); setPadding(dp(6), 0, 0, 0) })
             tile.setOnClickListener {
-                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("name", c.search))
+                val term = Ui.term(this@FloatService, c.search)
+                val t = AutoType.me
+                val msg = Ui.flag(this@FloatService, "msg", true)
                 if (Ui.vibrate(this@FloatService)) (getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator).vibrate(30)
-                showChip(c.search); panel.visibility = View.GONE
+                // the order message goes on the clipboard; the name is typed straight into the search box (no dragging)
+                if (t != null && Ui.flag(this@FloatService, "auto", true)) {
+                    if (msg) clip(Ui.message(this@FloatService, c.total))
+                    if (t.type(term)) Toast.makeText(this@FloatService, if (msg) "Typed. Order message copied." else "Typed", Toast.LENGTH_SHORT).show()
+                    else { showChip(term); panel.visibility = View.GONE; Toast.makeText(this@FloatService, "Tap the search bar first, or drop the blue box on it.", Toast.LENGTH_LONG).show() }
+                } else {
+                    clip(term)
+                    Toast.makeText(this@FloatService, if (t == null) "Auto-type is off: name copied. Paste it in the search box." else "Name copied. Paste it in the search box.", Toast.LENGTH_LONG).show()
+                }
                 prefs.edit().putStringSet(admin, HashSet(done()).apply { add(key) }).apply(); render()
             }
             list.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
