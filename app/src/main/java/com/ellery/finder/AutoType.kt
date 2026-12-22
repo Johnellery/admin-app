@@ -1,6 +1,7 @@
 package com.ellery.finder
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -16,6 +17,20 @@ class AutoType : AccessibilityService() {
         if (n.isEditable && n.isVisibleToUser) return n
         for (i in 0 until n.childCount) editable(n.getChild(i))?.let { return it }
         return null
+    }
+    private fun at(n: AccessibilityNodeInfo?, x: Int, y: Int): AccessibilityNodeInfo? {
+        if (n == null) return null
+        val r = Rect(); n.getBoundsInScreen(r)
+        if (!r.contains(x, y)) return null
+        for (i in n.childCount - 1 downTo 0) at(n.getChild(i), x, y)?.let { return it }
+        return if (n.isEditable) n else null
+    }
+    /** Types into the text box under the finger at (x, y), e.g. where the name box was dropped. */
+    fun typeAt(x: Int, y: Int, text: String): Boolean {
+        val box = at(rootInActiveWindow, x, y) ?: return false
+        box.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val b = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        return box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
     }
     fun type(text: String): Boolean {
         val box = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: editable(rootInActiveWindow) ?: return false
