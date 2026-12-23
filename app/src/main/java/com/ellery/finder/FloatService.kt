@@ -5,6 +5,7 @@ import android.content.*
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.os.*
+import android.provider.Settings
 import android.view.*
 import android.widget.*
 
@@ -14,6 +15,10 @@ class FloatService : Service() {
     private lateinit var panel: LinearLayout
     private lateinit var list: LinearLayout
     private lateinit var title: TextView
+    private lateinit var warn: TextView
+    private var closedAt = 0L
+    private var current: Customer? = null          // the customer picked last: the message button uses it
+    private lateinit var stack: LinearLayout         // bubble + Next + Message, dragged together
     private lateinit var adminRow: LinearLayout
     val ui = Handler(Looper.getMainLooper())
     private var admin = ""
@@ -27,7 +32,7 @@ class FloatService : Service() {
 
     companion object {
         var me: FloatService? = null
-        fun deliver(c: Customer) { me?.let { s -> s.ui.post { s.use(c, null) } } }
+        fun deliver(c: Customer) { me?.let { s -> s.ui.postDelayed({ s.use(c, null) }, 700) } }   // wait for Meta to come back to the front
         fun say(t: String) { me?.let { s -> s.ui.post { Toast.makeText(s, t, Toast.LENGTH_LONG).show() } } }
     }
 
@@ -43,20 +48,54 @@ class FloatService : Service() {
 
     private fun round(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
 
+    /** A tap outside the list already closed it a moment ago, so the tap on the bubble must not open it again. */
+    private fun togglePanel() {
+        if (SystemClock.uptimeMillis() - closedAt < 600) return
+        if (panel.visibility == View.VISIBLE) { panel.visibility = View.GONE; return }
+        warn.visibility = if (AutoType.me == null) View.VISIBLE else View.GONE
+        panel.visibility = View.VISIBLE
+    }
+
+    /** ▶ : the next name not done yet, typed into the search box, with its message copied. */
+    private fun next() {
+        if (admin.isEmpty() || customers.isEmpty()) { Toast.makeText(this, "Open the list and pick an admin first.", Toast.LENGTH_SHORT).show(); return }
+        val d = done()
+        val c = customers.firstOrNull { "${it.no}|${it.search}" !in d }
+        if (c == null) { Toast.makeText(this, "All done for this admin.", Toast.LENGTH_SHORT).show(); return }
+        use(c, "${c.no}|${c.search}")
+        Toast.makeText(this, "Next: ${Ui.term(this, c.search)}", Toast.LENGTH_SHORT).show()
+    }
+
+    /** ✉ : after opening the chat, types that customer's order message into the message box. It never presses Send. */
+    private fun typeMessage() {
+        val c = current ?: run { Toast.makeText(this, "Pick a customer first.", Toast.LENGTH_SHORT).show(); return }
+        val m = Ui.message(this, c.total)
+        clip(m)
+        if (AutoType.me?.type(m) == true) Toast.makeText(this, "Message added for ${Ui.term(this, c.search)}. Check it, then press Send.", Toast.LENGTH_LONG).show()
+        else Toast.makeText(this, "Message copied. Tap the message box, then press ✉ again or paste.", Toast.LENGTH_LONG).show()
+    }
+
     private fun buildBubble() {
         bubble = TextView(this).apply { text = "🔍"; textSize = 24f; gravity = Gravity.CENTER; background = round(Ui.accent(this@FloatService), 30) }
-        val lp = WindowManager.LayoutParams(dp(56), dp(56), type, flags, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = dp(8); y = dp(240) }
+        val lp = WindowManager.LayoutParams(-2, -2, type, flags, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = dp(8); y = dp(240) }
         var sx = 0f; var sy = 0f; var ox = 0; var oy = 0; var moved = false
         bubble.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; ox = lp.x; oy = lp.y; moved = false }
                 MotionEvent.ACTION_MOVE -> { if (Math.abs(e.rawX - sx) + Math.abs(e.rawY - sy) > dp(8)) moved = true
-                    lp.x = ox + (e.rawX - sx).toInt(); lp.y = oy + (e.rawY - sy).toInt(); wm.updateViewLayout(bubble, lp) }
-                MotionEvent.ACTION_UP -> if (!moved) panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                    lp.x = ox + (e.rawX - sx).toInt(); lp.y = oy + (e.rawY - sy).toInt(); wm.updateViewLayout(stack, lp) }
+                MotionEvent.ACTION_UP -> if (!moved) togglePanel()
             }
             true
         }
-        wm.addView(bubble, lp)
+        stack = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        fun mini(t: String, f: () -> Unit) = TextView(this).apply { text = t; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = round(Ui.accent(this@FloatService), 30); alpha = 0.92f; setOnClickListener { f() } }
+        fun small() = LinearLayout.LayoutParams(dp(46), dp(46)).apply { topMargin = dp(8) }
+        stack.addView(bubble, LinearLayout.LayoutParams(dp(56), dp(56)))
+        stack.addView(mini("▶") { next() }, small())
+        stack.addView(mini("✉") { typeMessage() }, small())
+        wm.addView(stack, lp)
     }
 
     private fun buildPanel() {
@@ -65,15 +104,21 @@ class FloatService : Service() {
         title = TextView(this).apply { text = "Pick an admin"; textSize = 15f; setTypeface(null, Typeface.BOLD); setTextColor(Ui.pal(this@FloatService).text) }
         fun small(t: String, f: () -> Unit) = TextView(this).apply { text = t; textSize = 13f; setPadding(dp(10), dp(6), dp(10), dp(6)); setTextColor(Ui.accent(this@FloatService)); setOnClickListener { f() } }
         top.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(small("Scan QR") { startActivity(Intent(this, ScanActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
+        top.addView(small("Scan QR") { panel.visibility = View.GONE; startActivity(Intent(this, ScanActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) })
         top.addView(small("Reset ✓") { if (admin.isNotEmpty()) { prefs.edit().remove(admin).apply(); render() } })
         top.addView(small("Hide") { panel.visibility = View.GONE })
         adminRow = LinearLayout(this)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        panel.addView(top); panel.addView(HorizontalScrollView(this).apply { addView(adminRow) })
+        warn = TextView(this).apply { text = "Auto-type is OFF. Tap here to turn it on."; textSize = 13f; setTextColor(Color.WHITE); visibility = View.GONE
+            setPadding(dp(12), dp(8), dp(12), dp(8)); background = round(0xFFE07B00.toInt(), 14)
+            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        panel.addView(top); panel.addView(warn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        panel.addView(HorizontalScrollView(this).apply { addView(adminRow) })
         panel.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
         val h = (resources.displayMetrics.heightPixels * 0.46).toInt()
-        wm.addView(panel, WindowManager.LayoutParams(resources.displayMetrics.widthPixels - dp(24), h, type, flags, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(12) })
+        // a touch anywhere outside the list closes it (the touch still reaches the app underneath)
+        panel.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE && panel.visibility == View.VISIBLE) { panel.visibility = View.GONE; closedAt = SystemClock.uptimeMillis() }; false }
+        wm.addView(panel, WindowManager.LayoutParams(resources.displayMetrics.widthPixels - dp(24), h, type, flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(12) })
     }
 
     private fun clip(t: String) = (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("text", t))
@@ -116,14 +161,16 @@ class FloatService : Service() {
     }.start()
 
     private fun loadAdmins() = bg({
-        val a = Api.get(this, "action=admins").getJSONArray("admins")
+        val resp = Api.get(this, "action=admins"); val a = resp.getJSONArray("admins")
         ui.post {
             adminRow.removeAllViews()
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                adminRow.addView(TextView(this).apply { text = "${o.getString("label")} (${o.getInt("orders")})"; textSize = 14f; setTextColor(Color.WHITE); setPadding(dp(14), dp(8), dp(14), dp(8)); background = round(Ui.accent(this@FloatService), 40); setOnClickListener { pick(o.getString("key")) } }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8); topMargin = dp(4); bottomMargin = dp(4) })
+                val n = o.getInt("orders")
+                adminRow.addView(TextView(this).apply { text = "${o.getString("label")} ($n)"; textSize = 14f; setTextColor(Color.WHITE); setPadding(dp(14), dp(8), dp(14), dp(8)); background = round(Ui.accent(this@FloatService), 40)
+                    alpha = if (n == 0) 0.45f else 1f; setOnClickListener { pick(o.getString("key")) } }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8); topMargin = dp(4); bottomMargin = dp(4) })
             }
-            title.text = "Pick an admin"
+            title.text = if (resp.optBoolean("ready", true)) "Pick an admin" else "Run Distribute to admins on the PC first"
         }
     }, { title.text = it })
 
@@ -134,6 +181,7 @@ class FloatService : Service() {
 
     /** Type the name into the search box and copy the order message. Used by a tap on a name and by a scanned waybill QR. */
     private fun use(c: Customer, key: String?) {
+        current = c
                 val term = Ui.term(this@FloatService, c.search)
                 val t = AutoType.me
                 val msg = Ui.flag(this@FloatService, "msg", true)
@@ -175,5 +223,5 @@ class FloatService : Service() {
         }
     }
 
-    override fun onDestroy() { me = null; hideChip(); runCatching { wm.removeView(bubble); wm.removeView(panel) }; super.onDestroy() }
+    override fun onDestroy() { me = null; hideChip(); runCatching { wm.removeView(stack); wm.removeView(panel) }; super.onDestroy() }
 }
