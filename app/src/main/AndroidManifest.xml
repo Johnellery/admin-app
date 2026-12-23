@@ -13,7 +13,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".ScanActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" />
+        <activity android:name=".ScanActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity="" android:launchMode="singleInstance" android:excludeFromRecents="true" android:noHistory="true" />
         <service android:name=".FloatService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Floating customer list shown over Meta Business Suite" />
         </service>
